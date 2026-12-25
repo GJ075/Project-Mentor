@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+*.db
+*.zip
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/.venv/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+frontend/tsconfig.tsbuildinfo
+Thumbs.db
+.DS_Store
