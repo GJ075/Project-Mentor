@@ -8,6 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import code_workspace
+from .code_collab import (
+    apply_batch,
+    batch_to_dict,
+    get_direct_write_enabled,
+    list_batches,
+    reject_batch,
+    undo_batch,
+)
 from .code_workspace import (
     MAX_AI_CHARS,
     CodeWorkspaceError,
@@ -20,12 +28,15 @@ from .code_workspace import (
     read_workspace_file,
     resolve_workspace_path,
     search_workspace_code,
+    set_workspace_root,
+    workspace_info,
 )
 from .config import settings
-from .db import engine, get_db
+from .db import SessionLocal, engine, get_db
 from .models import (
-    Base, Project, Task, ConversationSession, Message, EvidenceRecord, LearningGoal,
+    AppSetting, Base, Project, Task, ConversationSession, Message, EvidenceRecord, LearningGoal,
     ReviewRecord, ProjectTeachingState, KnowledgeNode, CodeChangeProposal,
+    ProjectCodeSetting, CodeChangeBatch, CodeChangeItem,
 )
 from .mentor.orchestrator import (
     MentorOrchestrator,
@@ -45,6 +56,7 @@ from .schemas import (
     KnowledgeNodeCreate, KnowledgeNodeUpdate, KnowledgeNodeOut, KnowledgeProposeRequest, KnowledgeProposeOut,
     CodeFileOut, CodeFileSave, CodeAnalyzeRequest, CodeAnalyzeOut,
     CodeProposalCreate, CodeProposalOut,
+    CodeWorkspaceConfigUpdate, CodeSettingsUpdate, CodeBatchOut, CodeChangeItemOut,
 )
 
 @asynccontextmanager
@@ -52,10 +64,18 @@ async def lifespan(app: FastAPI):
     # Lightweight local bootstrap; create_all 只新增缺失的表，不删除或重建已有表。
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # 加载运行时授权目录（V1.2）：数据库中的显式授权优先于环境变量。
+    try:
+        async with SessionLocal() as session:
+            saved = await session.get(AppSetting, "workspace_root")
+            if saved and saved.value.strip():
+                settings.workspace_root = saved.value.strip()
+    except Exception:
+        pass
     yield
     await engine.dispose()
 
-app = FastAPI(title="Project Mentor API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Project Mentor API", version="1.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[x.strip() for x in settings.cors_origins.split(",") if x.strip()],
@@ -269,6 +289,7 @@ async def stream_session_message(
             async for event in orchestrator.stream_session_reply(
                 db, session_id, payload.content,
                 task_id=payload.task_id, active_file=payload.active_file,
+                selected_code=payload.selected_code,
             ):
                 yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
             yield "data: " + json.dumps({"type": "done"}, ensure_ascii=False) + "\n\n"
@@ -1053,3 +1074,92 @@ async def undo_code_proposal(proposal_id: int, db: AsyncSession = Depends(get_db
     await db.commit()
     await db.refresh(proposal)
     return proposal
+
+
+# ===================== V1.2 工作目录配置 / 直接修改授权 / 多文件批次 =====================
+
+@app.get("/api/code/workspace")
+async def get_workspace_config():
+    return workspace_info()
+
+
+@app.put("/api/code/workspace")
+async def configure_workspace(payload: CodeWorkspaceConfigUpdate, db: AsyncSession = Depends(get_db)):
+    if not payload.confirm:
+        raise HTTPException(status_code=422, detail="必须明确确认授权该目录给 Project Mentor 读写")
+    root = set_workspace_root(payload.path)
+    saved = await db.get(AppSetting, "workspace_root")
+    if saved:
+        saved.value = str(root)
+    else:
+        db.add(AppSetting(key="workspace_root", value=str(root)))
+    await db.commit()
+    settings.workspace_root = str(root)
+    info = workspace_info()
+    info["saved"] = True
+    return info
+
+
+@app.get("/api/projects/{project_id}/code/settings")
+async def get_code_settings(project_id: int, db: AsyncSession = Depends(get_db)):
+    await require_project(db, project_id)
+    return {
+        "project_id": project_id,
+        "direct_write_enabled": await get_direct_write_enabled(db, project_id),
+    }
+
+
+@app.patch("/api/projects/{project_id}/code/settings")
+async def update_code_settings(
+    project_id: int,
+    payload: CodeSettingsUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    await require_project(db, project_id)
+    setting = await db.get(ProjectCodeSetting, project_id)
+    if setting:
+        setting.direct_write_enabled = payload.direct_write_enabled
+    else:
+        setting = ProjectCodeSetting(
+            project_id=project_id, direct_write_enabled=payload.direct_write_enabled
+        )
+        db.add(setting)
+    await db.commit()
+    return {"project_id": project_id, "direct_write_enabled": bool(setting.direct_write_enabled)}
+
+
+@app.get("/api/projects/{project_id}/code/batches", response_model=list[CodeBatchOut])
+async def get_code_batches(
+    project_id: int,
+    status: str | None = Query(default=None, max_length=24),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_project(db, project_id)
+    return await list_batches(db, project_id, status)
+
+
+@app.post("/api/code/batches/{batch_id}/apply", response_model=CodeBatchOut)
+async def apply_code_batch(batch_id: int, db: AsyncSession = Depends(get_db)):
+    batch = await db.get(CodeChangeBatch, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="Code change batch not found")
+    batch, items = await apply_batch(db, batch)
+    return batch_to_dict(batch, items)
+
+
+@app.post("/api/code/batches/{batch_id}/reject", response_model=CodeBatchOut)
+async def reject_code_batch(batch_id: int, db: AsyncSession = Depends(get_db)):
+    batch = await db.get(CodeChangeBatch, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="Code change batch not found")
+    batch, items = await reject_batch(db, batch)
+    return batch_to_dict(batch, items)
+
+
+@app.post("/api/code/batches/{batch_id}/undo", response_model=CodeBatchOut)
+async def undo_code_batch(batch_id: int, db: AsyncSession = Depends(get_db)):
+    batch = await db.get(CodeChangeBatch, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="Code change batch not found")
+    batch, items = await undo_batch(db, batch)
+    return batch_to_dict(batch, items)

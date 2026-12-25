@@ -73,8 +73,10 @@ class SessionOut(BaseModel):
 class ChatMessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
     task_id: int | None = None
-    # 用户在右侧代码区打开的文件（相对路径）；仅在授权目录内读取，用于工程助手上下文。
+    # 用户在右侧代码区打开的文件（相对路径）；仅在授权目录内读取，用于对话上下文。
     active_file: str | None = Field(default=None, max_length=500)
+    # 用户在编辑器中选中的代码片段；仅作为资料注入上下文。
+    selected_code: str | None = Field(default=None, max_length=8000)
 
 class MessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -268,3 +270,51 @@ class CodeProposalOut(BaseModel):
     created_at: datetime
     applied_at: datetime | None = None
     reverted_at: datetime | None = None
+
+
+# ---------- V1.2 多文件代码修改批次 / 直接修改授权 / 工作目录配置 ----------
+
+class CodeWorkspaceConfigUpdate(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    confirm: bool = False
+
+class CodeSettingsUpdate(BaseModel):
+    direct_write_enabled: bool
+
+class CodeChangeItemOut(BaseModel):
+    id: int
+    batch_id: int
+    project_id: int
+    file_path: str
+    summary: str
+    action: str
+    proposed_content: str | None = None
+    diff: str
+    status: str
+    is_new: bool
+    requires_confirmation: bool
+    risk_reason: str
+    apply_result: str
+    additions: int
+    deletions: int
+    created_at: datetime
+    applied_at: datetime | None = None
+    reverted_at: datetime | None = None
+
+class CodeBatchOut(BaseModel):
+    id: int
+    project_id: int
+    instruction: str
+    summary: str
+    risks: list[str]
+    status: str
+    source: str
+    direct_write_enabled: bool
+    requires_confirmation: bool
+    created_at: datetime
+    applied_at: datetime | None = None
+    reverted_at: datetime | None = None
+    files_count: int
+    additions: int
+    deletions: int
+    items: list[CodeChangeItemOut]

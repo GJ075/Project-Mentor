@@ -64,11 +64,40 @@ def workspace_root() -> Path:
     if not raw:
         raise CodeWorkspaceError(
             503,
-            "尚未授权代码目录。请在项目根目录 .env 中设置 WORKSPACE_DIR（Docker Compose 会挂载到 /workspace）或直接设置 WORKSPACE_ROOT 后重启服务。",
+            "尚未授权代码目录。请在项目根目录 .env 中设置 WORKSPACE_DIR（Docker Compose 会挂载到 /workspace）或直接设置 WORKSPACE_ROOT，或在界面中授权本地项目目录后使用。",
         )
     root = Path(raw).expanduser().resolve()
     if not root.is_dir():
         raise CodeWorkspaceError(503, f"已授权的代码目录不存在：{root.name or raw}")
+    return root
+
+
+def workspace_info() -> dict:
+    try:
+        root = workspace_root()
+    except CodeWorkspaceError as exc:
+        return {"configured": False, "root_name": "", "root_path": "", "message": exc.detail}
+    return {"configured": True, "root_name": root.name, "root_path": str(root), "message": ""}
+
+
+def set_workspace_root(raw_path: str) -> Path:
+    """用户显式授权/切换本地代码目录；拒绝文件、根目录与用户主目录本身。"""
+    text = (raw_path or "").strip()
+    if not text:
+        raise CodeWorkspaceError(422, "代码目录路径不能为空")
+    if "\x00" in text:
+        raise CodeWorkspaceError(422, "代码目录路径包含非法字符")
+    try:
+        root = Path(text).expanduser().resolve()
+    except OSError as exc:
+        raise CodeWorkspaceError(422, "代码目录路径无法解析") from exc
+    if not root.exists() or not root.is_dir():
+        raise CodeWorkspaceError(422, "指定的代码目录不存在或不是目录")
+    try:
+        if root == Path(root.anchor) or root == Path.home().resolve():
+            raise CodeWorkspaceError(422, "为安全起见，不能把整个磁盘根目录或用户主目录作为授权代码目录")
+    except OSError:
+        pass
     return root
 
 

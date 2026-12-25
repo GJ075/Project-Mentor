@@ -1,5 +1,46 @@
 # CHANGELOG
 
+## V1.2 — 2026-12-25
+
+工作副本：`D:\Personal\Desktop\Claude-work\Project Mentor-v1.2`（从 V1.1 复制）。V1.0、V1.1 目录与交付包未覆盖；V1.1 全部接口与功能保持兼容。
+
+### 新增
+
+- **IDE 式三栏工作台**：48px 紧凑顶栏（品牌/版本/当前项目/视图导航/布局开关）；可收起左侧树形导航（项目切换与新建、当前项目概览/任务/知识树/项目文件、学习管理三页、代码目录与权限设置）；中间唯一自然语言 AI 对话区；右侧代码工作区；两条分隔线支持鼠标拖拽与键盘方向键调整宽度，布局写入 `localStorage.pm12_layout`，刷新恢复。
+- **代码工作区前端组件**：`CodeEditor.tsx`（CodeMirror 6：行号、语法高亮、括号匹配/折叠、文件内查找面板、Tab 缩进、选中代码监听）、`CodeWorkspace.tsx`（可收起/过滤/全文搜索文件树、多标签页、未保存圆点、保存、撤销保存、修改记录、右侧 AI 修改方案抽屉、复制生成代码、多文件 Diff Review、确认应用/拒绝/撤销）、`DiffView.tsx`（统一 Diff 着色与增删统计）、`icons.tsx`（统一 SVG 图标）、`api.ts`、`types.ts`。
+- **右侧不再提供 AI 输入**：所有分析/修改/重构需求统一从中间对话提出；对话自动附带当前项目、进行中任务、当前打开文件 `active_file` 与选中代码 `selected_code`（≤8000 字符），上下文标签可查看/取消选中代码。
+- **多文件 AI 修改方案（受控协作）**：新增 `backend/app/code_collab.py`、表 `code_change_batches` / `code_change_items`；工程助手模式识别代码修改意图后生成最多 6 个文件的 JSON 方案（summary、risks、files[{path,summary,action,new_content}]），后端校验授权路径、敏感/穿越/符号链接（拒绝并记录风险）、生成统一 Diff 与增删行；SSE 新增 `code_batch`（含 `direct_applied`）与 `code_batch_error` 事件。方案默认 `pending`，**确认前不写盘**；应用时先预校验全部文件再逐文件原子写入，任何失败回滚且不产生部分写入；撤销需通过“未被后续修改”检查（冲突返回 409）。
+- **AI 直接修改授权**：按项目持久化（表 `project_code_settings`），默认关闭；开启后仅自动应用低风险方案（≤3 个文件、无删除、变更行 ≤150、无受限路径）；删除文件、修改 >3 个文件、变更 >150 行、被拒绝路径等高风险方案整批保持待确认并要求额外确认。前端代码区顶栏与设置面板均可开关，直接应用后在对话区显示「已直接修改 N 个文件 · 查看 Diff · 撤销」横幅。
+- **运行时代码目录配置**：新增 `GET/PUT /api/code/workspace`（`PUT` 必须 `confirm=true`，校验目录存在、非根目录/用户主目录）；授权目录写入 `app_settings` 并在启动时恢复；欢迎页与设置面板可显示当前目录并重新授权。新增 `GET/PATCH /api/projects/{id}/code/settings`、`GET /api/projects/{id}/code/batches`、`POST /api/code/batches/{id}/apply|reject|undo`。
+- **五层教学文案对齐**：第三层「核心模块」、第四层「模块内部流程」、第五层「技术设计与代码实现」；无思路先讲业务链路的引导保持；`is_code_change_intent()` 辅助识别代码修改请求。
+- **欢迎页与学习页面统一**：欢迎页两列产品介绍 + 创建项目表单 + 本地工作目录授权；学习证据与能力画像 / 学习计划 / 成长复盘继续作为独立页面，采用 IDE 紧凑面板风格。
+- **测试**：新增 `backend/tests/test_v12_upgrade.py`（7 项）；原有 52 项全部保留并通过，合计 **59 passed**（SQLite 与真实 PostgreSQL `project_mentor_test`）。
+- **文档与截图**：`V1.2_CURRENT_STATE.md`、`V1.2_UI_DESIGN.md`、`docs/V1.2_交付说明.md`、`screenshots/`（欢迎页、工作台、编辑器、未保存、无思路引导、AI 方案抽屉、Diff Review、已应用、直接修改、高风险删除、左栏收起、证据页、手机端 3 张、Lighthouse report）。
+
+### 修改
+
+- `backend/app/models.py`：新增 `AppSetting`、`ProjectCodeSetting`、`CodeChangeBatch`、`CodeChangeItem`（仅新增表）。
+- `backend/app/schemas.py`：`ChatMessageCreate` 增加 `selected_code`；新增工作目录、直接修改设置、批次/条目输出 Schema。
+- `backend/app/code_workspace.py`：新增 `workspace_info()`、`set_workspace_root()`。
+- `backend/app/mentor/orchestrator.py`：活动文件 + 选中代码上下文注入；流结束后按需生成多文件方案并推送 SSE 事件；代码方案不生成学习证据。
+- `backend/app/mentor/teaching.py`：五层文案与工程动作扩展、代码修改意图识别。
+- `backend/app/main.py`：lifespan 恢复授权目录；新增 V1.2 接口；`app.version = 1.2.0`。
+- `frontend/src/App.tsx`、`frontend/src/style.css`：重写为 V1.2 IDE 界面；`frontend/package.json` / `package-lock.json`：新增 CodeMirror 6 相关依赖。
+- 文档：更新 `README.md`、`PROJECT_STATUS.md`、`DECISIONS.md`、`OPEN_ISSUES.md`、`TEST_REPORT.md`、`V1.2_CURRENT_STATE.md`、`V1.2_UI_DESIGN.md`、`workspace/README.md`。
+
+### 保持不变
+
+- 自动协作方式自动判断与自然语言纠正、H1–H5、教学进度持久化、知识树（建议/确认/编辑/删除）、学习证据/能力画像/学习计划/成长复盘规则与接口、V1.1 单文件 `CodeChangeProposal` 接口与 `code_change_proposals` 表、路径/敏感/符号链接安全边界、测试数据库隔离保护。
+- 未引入多 Agent、LangGraph、工作流引擎、终端执行、向量库或登录系统。
+
+### 验证
+
+- 后端 pytest：SQLite **59 passed**（8.25s）；真实 PostgreSQL 测试库 `project_mentor_test` **59 passed**（8.82s）。
+- 前端：`npm run build`（`tsc -b && vite build`）通过（60 modules；JS 889.03 kB / gzip 301.96 kB，CSS 39.94 kB / gzip 7.66 kB）。
+- Docker Compose：db/api/web 三容器 Up，端口均绑定 127.0.0.1（55432 / 18000 / 15173）；`/health` 200；`/api/code/workspace` 返回 `/workspace`；当日数据库共 14 张表（V1.1 10 张 + V1.2 4 张）。
+- 真实 DeepSeek + 浏览器 E2E：无思路引导（导师引导 H3）、3 文件方案（+22 −2，确认前磁盘未变 → 应用写入 → 撤销恢复）、直接修改安全自动应用（1 文件 +5 −2）与撤销、高风险删除在开启直接修改时仍待确认并成功拒绝、手动编辑保存/撤销、选中代码上下文、文件树过滤/搜索/收起、布局拖拽/收起/刷新记忆、学习证据/计划/复盘、平板与 390px 手机无横向溢出。
+- Lighthouse（desktop snapshot，工作台）：Accessibility **100**、Best Practices **100**；控制台 0 错误/警告。
+
 ## V1.1 — 2026-12-25
 
 工作副本：`D:\Personal\Desktop\Claude-work\Project Mentor-v1.1`。V1.0 原始目录与 V1.0 交付包未覆盖。

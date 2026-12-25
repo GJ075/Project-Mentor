@@ -133,3 +133,74 @@ class CodeChangeProposal(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------- V1.2 多文件代码修改批次 / 直接修改授权 / 应用设置 ----------
+
+class AppSetting(Base):
+    """轻量键值设置（如持久化运行时授权的代码目录）。"""
+
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+
+class ProjectCodeSetting(Base):
+    """项目级代码协作设置：是否允许 AI 在授权目录内直接写入（高风险操作仍需确认）。"""
+
+    __tablename__ = "project_code_settings"
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    direct_write_enabled: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+
+class CodeChangeBatch(Base):
+    """一次 AI 多文件修改方案（可能包含多个文件的修改/新建/删除）。"""
+
+    __tablename__ = "code_change_batches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    instruction: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    risks: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    source: Mapped[str] = mapped_column(String(16), default="ai")
+    direct_write_enabled: Mapped[bool] = mapped_column(default=False)
+    requires_confirmation: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CodeChangeItem(Base):
+    """多文件方案中的单个文件改动；original_content 为撤销备份（新建文件为 NULL）。"""
+
+    __tablename__ = "code_change_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("code_change_batches.id", ondelete="CASCADE")
+    )
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    file_path: Mapped[str] = mapped_column(String(500))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    action: Mapped[str] = mapped_column(String(16), default="modify")
+    original_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    proposed_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    diff: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    is_new: Mapped[bool] = mapped_column(default=False)
+    requires_confirmation: Mapped[bool] = mapped_column(default=False)
+    risk_reason: Mapped[str] = mapped_column(Text, default="")
+    apply_result: Mapped[str] = mapped_column(Text, default="")
+    additions: Mapped[int] = mapped_column(default=0)
+    deletions: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

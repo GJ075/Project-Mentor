@@ -34,9 +34,13 @@ from app.mentor.deepseek import DeepSeekClient  # noqa: E402
 from app.mentor.orchestrator import detect_hint_violation  # noqa: E402
 
 TABLES_CHILD_FIRST = [
+    "code_change_items",
+    "code_change_batches",
     "code_change_proposals",
     "knowledge_nodes",
     "project_teaching_states",
+    "project_code_settings",
+    "app_settings",
     "evidence_records",
     "messages",
     "sessions",

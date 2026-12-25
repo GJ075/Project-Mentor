@@ -153,8 +153,9 @@ def test_teaching_pure_logic():
 
     assert detect_stage_change("我们进入下一阶段", "overview") == ("business_flow", True)
     assert detect_stage_change("开始模块拆解吧", "business_flow") == ("modules", True)
-    assert detect_stage_change("进入技术方案设计", "modules") == ("tech_design", True)
+    assert detect_stage_change("进入技术方案设计", "modules") == ("implementation", True)
     assert detect_stage_change("开始工程实现", "tech_design") == ("implementation", True)
+    assert detect_stage_change("我们进入模块内部流程", "modules") == ("tech_design", True)
     assert detect_stage_change("回到项目全景", "implementation") == ("overview", True)
     assert detect_stage_change("订单查询需要哪些字段？", "overview") == ("overview", False)
     assert detect_stage_change("我理解了，下一步呢", "overview") == ("overview", False)
@@ -164,7 +165,7 @@ def test_teaching_pure_logic():
     assert "当前教学阶段：第 1 层 · 项目全景认知" in prompt
     assert "不要继续向用户提出更具体的工程问题" in prompt
     assert "具体业务场景" in prompt
-    assert "调用工具/执行" in prompt
+    assert "调用工具" in prompt
     assert "认知检查点" in prompt
     assert "用户仅说“知道了”“明白了”不算掌握" in prompt
 
@@ -184,9 +185,9 @@ def test_taobao_agent_overview_first_and_no_idea_scaffold(client, fake_llm):
     assert "【五层教学模型】" in system_instruction
     assert "项目全景认知" in system_instruction
     assert "核心业务链路" in system_instruction
-    assert "系统模块拆解" in system_instruction
-    assert "技术方案设计" in system_instruction
-    assert "工程实现" in system_instruction
+    assert "核心模块" in system_instruction
+    assert "模块内部流程" in system_instruction
+    assert "技术设计与代码实现" in system_instruction
     assert "用户表示没有思路" in system_instruction
     assert "不要继续向用户提出更具体的工程问题" in system_instruction
     assert "认知检查点" in system_instruction
@@ -236,17 +237,17 @@ def test_teaching_stage_advance_persists_and_detail_does_not_advance(client, fak
     assert state_again["stage"] == "business_flow"
     assert state_again["topic"] == "我理解了，我们进入下一阶段"
 
-    # 用户主动改变顺序到技术方案
+    # 用户主动改变顺序，直接进入技术设计与代码实现（第 5 层）
     status, events = send(client, session["id"], "我们直接进入技术方案设计吧")
-    assert events[0]["teaching_stage"] == "tech_design"
-    assert client.get(f"/api/projects/{project['id']}/teaching-state").json()["stage"] == "tech_design"
+    assert events[0]["teaching_stage"] == "implementation"
+    assert client.get(f"/api/projects/{project['id']}/teaching-state").json()["stage"] == "implementation"
 
     # 非导师模式下依然保留教学阶段背景
     status, events = send(client, session["id"], "帮我比较一下 ReAct 和 Workflow 的优缺点")
     assert events[0]["mode"] == "collaborator"
     system_instruction = fake_llm.stream_calls[-1][0]["content"]
     assert "【教学阶段背景】" in system_instruction
-    assert "技术方案设计" in system_instruction
+    assert "技术设计与代码实现" in system_instruction
 
 
 def test_teaching_state_patch_and_validation(client):
@@ -266,12 +267,12 @@ def test_teaching_state_patch_and_validation(client):
     assert r.status_code == 200
     data = r.json()
     assert data["stage"] == "tech_design"
-    assert data["stage_label"] == "技术方案设计"
+    assert data["stage_label"] == "模块内部流程"
     assert data["stage_index"] == 4
     assert data["mastered_goals"] == ["理解项目全景", "理解核心链路"]
     assert data["unclear_points"] == ["工具调用失败如何处理"]
     assert data["confirmed_designs"] == ["后端使用 FastAPI + PostgreSQL"]
-    assert "技术方案" in data["next_step"]
+    assert "内部流程" in data["next_step"]
 
     r = client.patch(f"/api/projects/{project['id']}/teaching-state", json={"topic": "  新的主题  "})
     assert r.json()["topic"] == "新的主题"

@@ -1,8 +1,21 @@
-# Project Mentor V1.1
+# Project Mentor V1.2
 
 > 用一个真实项目，带你学会独立做项目。
 
 Project Mentor 是一个协作式 AI 项目导师：在你用真实软件项目练手的同时，根据你当前的卡点和能力给出「刚好够用」的帮助，并把你的真实实践记录成学习证据，帮助你看见自己的成长，逐步减少对 AI 的依赖。
+
+## V1.2 升级要点（2026-12-25）
+
+V1.2 以 V1.1 为基线做界面与交互升级，**不改变产品定位、不破坏 V1.1 已通过功能**；详细对照见 [V1.2_UI_DESIGN.md](V1.2_UI_DESIGN.md)、[V1.2_CURRENT_STATE.md](V1.2_CURRENT_STATE.md) 与 [docs/V1.2_交付说明.md](docs/V1.2_交付说明.md)。
+
+- **Cursor 风格 IDE 三栏工作台**：48px 紧凑顶栏 + 可收起左侧树形导航（项目切换/新建、当前项目概览/任务/知识树/项目文件、学习管理三页、代码目录与权限）+ 中间唯一自然语言 AI 对话区 + 右侧代码工作区。分隔线可鼠标拖拽或键盘方向键调宽，左栏/代码区可收起，布局写入 `localStorage` 刷新恢复；三栏独立滚动。
+- **对话是唯一自然语言入口**：右侧代码区不再有 AI 输入框。对话自动附带当前项目、进行中任务、当前打开文件与编辑器选中代码（≤8000 字符），并显示上下文标签；五层阶段步进文案对齐为「项目全景 / 核心业务链路 / 核心模块 / 模块内部流程 / 技术设计与代码实现」；无思路先讲业务链路、H1–H5 与自动协作方式保持不变。
+- **CodeMirror 6 编辑器**：行号、按扩展名语法高亮（Python/JS/TS/JSON/Markdown）、括号匹配与折叠、文件内查找面板、Tab 缩进、Ctrl+Z；多标签页、未保存圆点与标记、保存与撤销保存、修改记录、长文件内部滚动；可折叠/过滤/全文搜索/收起的文件树。
+- **AI 修改方案按需显示 + 多文件 Diff Review**：默认 `pending`，**确认前不写盘**；右侧 352px 抽屉展示修改目的、用户请求、风险与依赖、文件统计、逐文件展开（动作、增删行、说明、生成代码、复制、统一 Diff 着色），支持全部展开/折叠、确认应用全部、拒绝、应用后查看 Diff 与撤销。
+- **AI 直接修改授权（按项目）**：默认关闭；显式开启后仅低风险方案（≤3 文件、无删除、≤150 变更行、无受限路径）自动应用并在对话区显示「已直接修改 N 个文件 · 查看 Diff · 撤销」横幅；删除文件、超过 3 个文件、超过 150 行、被拒绝路径等高风险整批仍需额外确认。敏感配置/越界路径始终拒绝。
+- **欢迎页与设置**：欢迎页改为两列产品介绍 + 创建表单 + 本地项目工作目录授权（`PUT /api/code/workspace`，需勾选确认，持久化到 `app_settings`，启动恢复）；设置面板提供授权目录、项目级直接修改开关与证据规则说明；学习证据/学习计划/成长复盘统一为 IDE 紧凑风格。
+- **安全与回归**：新增表 4 张（`app_settings`、`project_code_settings`、`code_change_batches`、`code_change_items`），旧表不动；自动化测试 59 passed（SQLite 与真实 PostgreSQL `project_mentor_test`）；真实 DeepSeek 浏览器端到端（方案待确认→应用→撤销、直接修改自动应用、高风险删除拦截、拒绝）、Docker Compose 三容器、Lighthouse Accessibility 100 / Best Practices 100。
+- V1.2 仍未实现「对话历史恢复」（重新进入项目仍创建新 Session），已记录在 [OPEN_ISSUES.md](OPEN_ISSUES.md)。
 
 ## V1.1 升级要点（2026-12-25）
 
@@ -358,30 +371,38 @@ npm run build
 Project Mentor-v1.1/
 ├─ backend/
 │  ├─ app/
-│  │  ├─ main.py                 FastAPI 路由（项目/教学/知识树/代码工作区等）
-│  │  ├─ models.py               SQLAlchemy 模型（10 张表）
-│  │  ├─ code_workspace.py       受控代码目录安全读写与差异
+│  │  ├─ main.py                 FastAPI 路由（项目/教学/知识树/代码工作区/批次等）
+│  │  ├─ models.py               SQLAlchemy 模型（14 张表）
+│  │  ├─ code_workspace.py       受控代码目录安全读写与差异、授权目录配置
+│  │  ├─ code_collab.py          V1.2 多文件方案生成、高风险判定、应用/拒绝/撤销
 │  │  ├─ schemas.py              Pydantic 模型
 │  │  ├─ db.py / config.py       数据库与配置
 │  │  └─ mentor/
-│  │     ├─ orchestrator.py      单一 Orchestrator、自动协作方式、教学提示、上下文组装
-│  │     ├─ teaching.py          五层教学模型与意图/阶段判断
+│  │     ├─ orchestrator.py      单一 Orchestrator、自动协作方式、教学提示、上下文组装、批次 SSE
+│  │     ├─ teaching.py          五层教学模型与意图/阶段/代码修改意图判断
 │  │     └─ deepseek.py          DeepSeek 客户端
 │  ├─ tests/
 │  │  ├─ test_core_flow.py       原有核心流程测试
 │  │  ├─ test_v11_upgrade.py     V1.1 自动协作/教学/知识树/代码工作区测试
+│  │  ├─ test_v12_upgrade.py     V1.2 上下文/目录授权/多文件批次/直接修改/高风险/兼容测试
 │  │  ├─ test_db_safety.py       测试数据库安全保护测试
 │  │  └─ db_safety.py            测试库强制校验
 │  ├─ run.py                     Windows 兼容的本地启动入口
 │  ├─ requirements.txt / requirements-dev.txt / Dockerfile
 ├─ frontend/
-│  ├─ src/App.tsx                欢迎页 + 三栏工作台 + 独立学习页面
-│  ├─ src/style.css              青绿扁平工作台主题
+│  ├─ src/App.tsx                V1.2 IDE 外壳（顶栏/三栏/对话/欢迎页/学习页）
+│  ├─ src/CodeWorkspace.tsx      代码工作区（文件树/标签/工具条/AI 方案抽屉）
+│  ├─ src/CodeEditor.tsx         CodeMirror 6 编辑器封装
+│  ├─ src/DiffView.tsx           统一 Diff 渲染与统计
+│  ├─ src/icons.tsx / api.ts / types.ts
+│  ├─ src/style.css              IDE 视觉系统与响应式
 │  ├─ index.html / vite.config.ts / tsconfig.json / package.json / package-lock.json
 │  └─ Dockerfile
-├─ workspace/                    默认授权代码目录（Compose 挂载到 /workspace）
+├─ workspace/                    默认授权代码目录（Compose 挂载到 /workspace；含演示用 chat_agent 示例）
+├─ screenshots/                  V1.2 浏览器实测截图与 Lighthouse 报告
 ├─ docker/postgres/init/         初始化脚本（创建测试库）
-├─ docs/                         V1.1 产品设计 / 技术架构 / 交付说明
+├─ docs/                         V1.1 / V1.2 设计、架构与交付说明
+├─ V1.2_CURRENT_STATE.md / V1.2_UI_DESIGN.md
 ├─ docker-compose.yml
 ├─ .env.example
 ├─ README.md
@@ -407,8 +428,13 @@ Project Mentor-v1.1/
 
 ## 12. 项目文档索引
 
-- [PROJECT_STATUS.md](PROJECT_STATUS.md)：当前进度与验证状态
-- [CHANGELOG.md](CHANGELOG.md)：V1.0 修改记录
+- [V1.2_CURRENT_STATE.md](V1.2_CURRENT_STATE.md)：V1.1 现状检查与 V1.2 实施完成状态
+- [V1.2_UI_DESIGN.md](V1.2_UI_DESIGN.md)：V1.2 三栏 IDE 设计与实现对照
+- [docs/V1.2_交付说明.md](docs/V1.2_交付说明.md)：V1.2 交付内容、验证结果与运行说明
+- [screenshots/](screenshots/)：V1.2 浏览器实测截图与 Lighthouse 报告
+- [PROJECT_STATUS.md](PROJECT_STATUS.md)：当前进度与验证状态（V1.2 置顶，V1.1 保留）
+- [CHANGELOG.md](CHANGELOG.md)：V1.2、V1.1、V1.0 修改记录
 - [DECISIONS.md](DECISIONS.md)：用户确认的决定与 Agent 技术决策
-- [TEST_REPORT.md](TEST_REPORT.md)：测试环境、命令、结果与未覆盖项
-- [OPEN_ISSUES.md](OPEN_ISSUES.md)：尚未解决的问题与已知限制
+- [TEST_REPORT.md](TEST_REPORT.md)：测试环境、命令、结果与未覆盖项（V1.2 在第 9 节置顶）
+- [OPEN_ISSUES.md](OPEN_ISSUES.md)：尚未解决的问题与已知限制（V1.2 置顶）
+- [docs/V1.1_产品设计文档.md](docs/V1.1_产品设计文档.md) / [V1.1_技术架构文档.md](docs/V1.1_技术架构文档.md) / [V1.1_交付说明.md](docs/V1.1_交付说明.md)：V1.1 基线文档

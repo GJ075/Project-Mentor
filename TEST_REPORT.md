@@ -1,4 +1,167 @@
-# TEST_REPORT — Project Mentor V1.1
+# TEST_REPORT — Project Mentor V1.2
+
+测试日期：2026-12-25
+测试结论：**V1.2 界面与交互升级已完成自动化测试、真实 PostgreSQL 测试、Docker Compose 全栈验证、真实 DeepSeek 浏览器端到端验证与截图；V1.1 原有 52 项测试全部保留并通过（合计 59 passed）。** 未执行/未覆盖项见第 9.8 节。
+
+## 9. V1.2 测试记录
+
+### 9.1 环境与构建说明
+
+| 项目 | 版本 / 说明 |
+|---|---|
+| 工作副本 | `D:\Personal\Desktop\Claude-work\Project Mentor-v1.2\`（V1.0/V1.1 目录与 ZIP 未改动） |
+| 系统 / 浏览器 | Windows 11 Home；Google Chrome（chrome-devtools MCP 驱动） |
+| 后端测试 | backend/.venv Python 3.15.2；pytest 9.2.0；SQLite 临时库 + PostgreSQL 16 容器 `project_mentor_test` |
+| 前端 | Node v26.13.0 / npm 11.20.0；TypeScript 5.7；Vite 6.4.6；新增 `codemirror`、`@codemirror/lang-python|javascript|json|markdown`、`@codemirror/search` |
+| Docker | Docker 29.9.2 / Compose v5.6.1；镜像 `projectmentor-v12-db/api/web` |
+| 端口 | `127.0.0.1:55432`（db）/ `127.0.0.1:18000`（api）/ `127.0.0.1:15173`（web） |
+| 模型 | DeepSeek `deepseek-chat` 真实 API（使用 V1.2 工作副本 `.env` 中的 Key，Key 不进入 ZIP） |
+| 演示工作区 | `workspace/chat_agent/`（main.py / intent.py / tools/order_query.py / README.md / `__init__.py`）+ `workspace/.env`（假密钥，仅用于安全校验，不进入 ZIP） |
+
+**Docker 基础镜像说明：** 本次本机 `docker pull node:22-alpine` 多次返回 `EOF`（Docker Hub 网络问题）。为完成真实 Compose 验证，本机使用与现有 V1.1 web 镜像同源的干净 Node 22 基础镜像（`node --version` → v22.24.0，`npm --version` → 10.9.9）作为本地 `node:22-alpine`；`frontend/Dockerfile` 与 `docker-compose.yml` 未修改，仍为标准的 `FROM node:22-alpine`。`python:3.12-slim` 本机已有，API 正常构建。
+
+### 9.2 后端自动化测试
+
+命令（SQLite）：
+
+```bash
+cd "D:/Personal/Desktop/Claude-work/Project Mentor-v1.2/backend"
+.venv/Scripts/python.exe -m pytest tests -q
+```
+
+结果：`59 passed, 303 warnings in 8.25s`。
+
+命令（真实 PostgreSQL 测试库，先 `docker compose up -d db` 等待 healthy）：
+
+```bash
+cd "D:/Personal/Desktop/Claude-work/Project Mentor-v1.2/backend"
+DATABASE_URL="postgresql+psycopg://mentor:mentor_dev_password@127.0.0.1:55432/project_mentor_test" .venv/Scripts/python.exe -m pytest tests -q
+```
+
+结果：`59 passed, 303 warnings in 8.82s`。测试库强制校验来自 `tests/db_safety.py`（PostgreSQL 库名必须为 `project_mentor_test` 或 `_test` 结尾；日常库 `project_mentor` 被拒绝）。
+
+新增 `tests/test_v12_upgrade.py` 7 项：
+
+| 测试函数 | 覆盖内容 |
+|---|---|
+| `test_v12_intent_and_selected_code_context` | 代码修改意图识别；活动文件与选中代码注入上下文 |
+| `test_v12_workspace_config_api` | `GET/PUT /api/code/workspace`：未确认 422、文件/不存在目录拒绝、合法目录保存并持久化 |
+| `test_v12_chat_triggers_multi_file_batch_pending_apply_undo` | 聊天触发多文件 `pending` 方案（不写盘）→ 校验 diff/状态 → 应用写入 → 学习证据仍为 0 → 撤销恢复 |
+| `test_v12_batch_reject_conflict_and_restricted_paths` | 拒绝不写盘；外部冲突不部分写入；敏感/越界路径拒绝并记录风险 |
+| `test_v12_direct_write_safe_apply_and_high_risk_confirmation` | 直接修改安全方案自动应用；删除 / 4 文件 / >150 行等高风险保持待确认，确认后可应用与撤销 |
+| `test_v12_generation_failure_and_undo_conflict` | 模型生成非法 JSON 时聊天不中断并给出 `code_batch_error`；应用后文件被外部修改时撤销返回 409 |
+| `test_v12_v11_legacy_code_endpoints_and_learning_untouched` | V1.1 单文件 proposals/apply/undo 与学习功能保持可用 |
+
+原有测试：`test_core_flow.py` 13 项、`test_db_safety.py` 23 项、`test_v11_upgrade.py` 16 项，均已按 V1.2 文案（核心模块 / 模块内部流程 / 技术设计与代码实现）与新增表清单更新，全部通过。
+
+### 9.3 前端构建
+
+```bash
+cd "D:/Personal/Desktop/Claude-work/Project Mentor-v1.2/frontend"
+npm run build
+```
+
+结果：`tsc -b` 无错误；`vite build` 成功：`60 modules transformed`，`dist/index.html` 约 0.58 kB，`assets/index-*.css` 约 40.1 kB（gzip 约 7.7 kB），`assets/index-*.js` 约 889.1 kB（gzip 约 302 kB）（仅 >500 kB 体积提示）。无 TypeScript 错误。
+
+### 9.4 Docker Compose 验证
+
+```bash
+cd "D:/Personal/Desktop/Claude-work/Project Mentor-v1.2"
+docker compose up -d --build api web
+docker compose ps
+```
+
+实际结果：
+
+| 容器 | 状态 | 端口 |
+|---|---|---|
+| `projectmentor-v12-db-1` | Up (healthy) | `127.0.0.1:55432->5432/tcp` |
+| `projectmentor-v12-api-1` | Up | `127.0.0.1:18000->8000/tcp` |
+| `projectmentor-v12-web-1` | Up | `127.0.0.1:15173->5173/tcp` |
+
+- `GET http://localhost:18000/health` → `{"status":"ok","service":"project-mentor-api"}`；前端 `http://localhost:15173/` → 200。
+- `GET http://localhost:18000/api/code/workspace` → `{"configured":true,"root_name":"workspace","root_path":"/workspace","message":""}`（`./workspace` 挂载至 `/workspace`）。
+- 日常库 `project_mentor` 表清单共 **14 张**：V1.1 的 10 张（projects、tasks、sessions、messages、evidence_records、learning_goals、reviews、code_change_proposals、knowledge_nodes、project_teaching_states）+ V1.2 新增 4 张（app_settings、project_code_settings、code_change_batches、code_change_items）。未删除或重建旧表。
+
+### 9.5 API 安全实测（运行中的 Docker API）
+
+| 请求 | 结果 |
+|---|---|
+| `GET /api/code/file?path=.env` | **403**（敏感文件拒绝） |
+| `GET /api/code/file?path=../.env` | **400**（路径穿越拒绝） |
+| `GET /api/code/file?path=../../etc/passwd` | **400**（越界拒绝） |
+| `GET /api/code/file?path=README.md` | **200** |
+| `GET /api/code/tree` 内容搜索 `.env` | **0 处**（敏感文件不暴露在文件树） |
+| `PUT /api/code/workspace` 未勾选确认 | 422（自动化测试覆盖） |
+| 应用后外部修改再撤销冲突 | 409（自动化测试覆盖） |
+
+### 9.6 真实 DeepSeek 浏览器端到端验证
+
+执行方式：Chrome（chrome-devtools MCP）操作 `http://localhost:15173/`，后端为 Docker 容器内 FastAPI，调用真实 DeepSeek `deepseek-chat`。
+
+| # | 步骤 | 实际结果 |
+|---|---|---|
+| 1 | 欢迎页（首次打开，空库） | 两列布局、三条价值、创建表单、本地目录配置均渲染；填写名称「淘宝客服 Agent」与目标，勾选确认授权后点击「授权目录」→ 状态文本「已授权目录：/workspace」，按钮恢复禁用；创建后进入三栏工作台 |
+| 2 | 工作台初始布局（1440×900） | 左 280px / 中自适应 / 右 590–620px；五层阶段步进新文案全部单行显示；左栏项目概览面板位于「当前项目」组下方；文件树显示 6 个文件，无 `.env` |
+| 3 | 打开 `chat_agent/main.py` | 编辑器出现 CodeMirror（21 行、行号、Python 语法高亮 33 个语法片段）；标签 `main.py`；对话上下文标签出现 `chat_agent/main.py` |
+| 4 | 编辑器内追加 `# 手动编辑测试` | 标签出现未保存圆点、路径旁「未保存」、工具栏「保存」可用、出现「撤销保存」；点击保存 → 磁盘文件包含该注释，提示「已保存到文件…」，修改记录出现「chat_agent/main.py 已保存 撤销」；点击「撤销保存」→ 磁盘恢复、编辑器内容恢复、历史变为「已撤销」 |
+| 5 | 选中编辑器前 3 行 | 对话区出现「已选 3 行」标签，输入框 placeholder 提示将附带当前文件与选中代码 |
+| 6 | 发送「我不知道从哪开始做这个项目，完全没有思路」 | SSE 流式回答完成；协作方式「导师引导」、帮助等级 **H3**、阶段仍为「1 项目全景」；回答先给具体业务场景并输出 9 步完整业务链路（客户发送问题→…→返回给客户）并以检查问题结尾；无错误条 |
+| 7 | 发送修改请求（order_query.py 增加 cancel_order + main.py 增加取消订单处理） | 协作方式自动切换为「工程助手」；流结束后 SSE 下发 `code_batch`：3 个文件（order_query.py +12 −0、intent.py +4 −1、main.py +6 −1，合计 +22 −2）；右侧自动打开 `order_query.py` 标签并滑出方案抽屉；标题「AI 修改方案 待确认」，显示目的、用户请求、3 文件 ±行统计、风险与依赖、生成代码与 Diff；对话区出现待确认横幅。**确认前磁盘 grep `cancel_order` 三文件均为 0** |
+| 8 | 抽屉内滚动查看 Diff | 统一 Diff 渲染 18 行（`---/+++/@@`、绿色新增行）；`## 全部展开/全部折叠` 可用；复制代码按钮存在；底部「确认应用全部 / 拒绝方案」与提示「未确认前不会写入文件；你也可以只参考方案自己编写」 |
+| 9 | 点击「确认应用全部」 | 抽屉标题变「AI 修改结果 已应用」，底部出现「撤销此次修改」；提示「已应用 3 个文件的修改，可撤销此次修改」；磁盘：order_query.py 出现 `def cancel_order`、intent.py 返回 `"cancel"`、main.py 导入并处理 cancel；编辑器标签刷新为新内容；修改记录显示「已应用 3 个文件 · +22 −2」 |
+| 10 | 点击「撤销此次修改」 | 抽屉标题「AI 修改方案 已撤销」，提示「已撤销此次修改（3 个文件已恢复）」；编辑器内 `def cancel_order` 消失；磁盘三文件 grep `cancel_order` 均为 0；历史状态「已撤销 3 个文件 · +22 −2」 |
+| 11 | 顶栏开启「AI 直接修改」，发送「为当前文件 query_order 增加 order_id 为空校验」 | 开关变青绿激活并提示已开启；工程助手流结束后自动应用 1 个文件（+5 −2）：**未展开完整抽屉**，对话区出现绿色横幅「已直接修改 1 个文件 · 查看 Diff · 撤销」；磁盘 order_query.py 第 13 行包含 `订单号不能为空`；编辑器自动刷新内容；修改记录「已应用 1 个文件 · +5 −2」 |
+| 12 | 直接修改保持开启，发送「删除文件 chat_agent/README.md」 | **未自动删除**：方案保持待确认，抽屉标题「AI 修改方案 待确认 · 含高风险」，风险列表包含「删除文件后无法恢复…」与「包含删除文件操作，需要你额外确认」；条目为「删除 chat_agent/README.md +0 -7 需确认」；提示「已生成 AI 修改方案（含高风险操作，需你确认）：确认前不会写入文件」 |
+| 13 | 点击「拒绝方案」 | 抽屉「AI 修改方案 已拒绝」，提示「已拒绝该方案，未修改任何文件」；磁盘 `chat_agent/README.md` 仍存在；修改记录「已拒绝 1 个文件 · +0 -7」 |
+| 14 | 从修改记录打开上一条已应用方案并撤销 | 抽屉显示已应用 Diff 与「撤销此次修改」；撤销后提示「已撤销此次修改（1 个文件已恢复）」，编辑器不再包含空校验，历史为「已撤销 1 个文件 · +5 −2」 |
+| 15 | 关闭直接修改（恢复默认） | 复选框取消，提示「已关闭 AI 直接修改：所有 AI 修改都需要你确认后才会写入」，设置面板同步为关闭 |
+| 16 | 文件树过滤、代码搜索、收起、查找 | 过滤 `intent` → 仅 `intent.py`，清空恢复 6 个文件；搜索 `query_order` → 3 条命中（main.py:3、main.py:10、order_query.py:9）；顶栏按钮收起文件树后 `.code-tree` 移除、按钮变「展开文件树」，再次点击恢复，状态存 `pm12_tree_collapsed`；工具栏「查找」打开 CodeMirror 搜索面板 `.cm-search` |
+| 17 | 布局键盘调整、收起与刷新记忆 | 聚焦左分隔线按 → 两次：左 280→312px；聚焦右分隔线按 ← 两次：右 620→652px；`localStorage.pm12_layout` 同步更新；收起左栏 → 出现 48px 图标栏、仅剩 1 条分隔线，刷新后仍为图标栏；点击「展开侧栏」恢复；收起代码区 → `.code-hidden`、代码列移除、对话区填满，刷新后仍隐藏；点击「展开代码区」恢复 |
+| 18 | 学习证据与能力画像 | 左侧「学习证据与能力画像」进入独立页面（左侧导航保留）；六领域卡片齐全；此时证据数为 0（此前 AI 修改从未生成证据）；填写说明并保存 → 列表出现 1 条「独立完成 · 编码实现」，能力画像「编码实现 1 / 独立完成 100%」 |
+| 19 | 学习计划 | 进入独立页面；添加「能独立设计客服 Agent 的意图识别与工具调用边界」→ 列表出现目标（编码实现 · 进行中） |
+| 20 | 成长复盘 | 进入独立页面；点击「生成复盘草案」→ 真实 DeepSeek 返回草案（基于 1 条证据与学习目标生成，不虚构任务）；确认保存 → 历史复盘 1 条；返回工作台后三栏与文件树正常 |
+| 21 | 左侧其他面板 | 任务进度新增「实现订单查询工具的参数校验」→ 列表出现（待开始）；知识树空态文案正常；项目文件列出 6 个路径；「代码目录与权限」显示三块：授权代码目录（当前 `/workspace`）、AI 直接修改（当前项目）、学习证据规则 |
+| 22 | 控制台与页面错误 | `list_console_messages(error/warn)` → 无消息；全过程无 `.error-bar` |
+
+### 9.7 Lighthouse、响应式与可访问性
+
+- Lighthouse（desktop snapshot，工作台）首轮：Accessibility 91，失败项为 `.tab-bar[role=tablist]` 在无标签时缺少 `role=tab` 子项（aria-required-children）与 `.nav-section-title` 对比度 3.16（需 ≥4.5）。修复：空标签栏改 `role="group"`（有标签时 `role="tablist"`）；分组标题色改 `#52635f`。**复测：Accessibility 100、Best Practices 100**。SEO 80（本地 dev 服务器无有效 robots.txt）与 Agentic Browsing 33（无 llms.txt / ai-catalog.json）属于本地 SPA 不适用的审计项，未处理。报告保存在 `screenshots/report.html` / `report.json`。
+- 响应式实测（Chrome emulate + reload）：
+
+| 视口 | 结果 |
+|---|---|
+| 1440×900 桌面 | 三栏并排；`scrollWidth = clientWidth = 1441`；无横向溢出 |
+| 900×900 平板 | 代码区 `position:absolute; width:560px` 作为覆盖面板，右分隔线 `display:none`，对话区 583px；`scrollWidth = clientWidth = 900` |
+| 390×844 手机（mobile/touch） | 单列纵向：顶栏 83px → 左导航 1055px → 对话 480px → 代码区 608px；`scrollWidth = clientWidth = 390`，无横向溢出；触控按钮最小高度 34–40px |
+
+- 截图（`screenshots/`，均由 Chrome 实测保存）：`V1.2-00-welcome.png`、`01-workspace-overview`、`02-editor-open-file`、`03-editor-unsaved`、`04-chat-no-idea-scaffold`、`05-ai-proposal-drawer`、`06-diff-review`、`07-batch-applied`、`08-direct-write-applied`、`09-high-risk-delete-confirm`、`10-left-collapsed-rail`、`11-evidence-page`、`12-mobile-top`、`13-mobile-chat`、`14-mobile-code`、`report.html`、`report.json`。
+
+### 9.8 V1.2 未覆盖 / 未执行项
+
+| 项目 | 状态 |
+|---|---|
+| 真实模型 E2E 的自动化脚本 | 未做；本次为人工驱动的 Chrome + 真实 DeepSeek 验证，自动化测试使用 FakeLLM |
+| 五层教学 1→5 全流程真实多轮完整走完 | 未自动化；沿用 V1.1 的无思路引导事实，并以单元测试验证阶段关键词与文案 |
+| 超过 3 文件 / 超过 150 变更行 / 删除的高风险真实模型浏览器用例 | 仅“删除”在浏览器真实模型验证；4 文件与 >150 行由后端 FakeLLM 自动化测试覆盖 |
+| 直接修改开启时敏感/越界路径拒绝的浏览器用例 | 后端自动化测试覆盖；运行中 API 已验证 `.env` 403、穿越/越界 400 |
+| 文件 >300KB、原文件 >24000 字符、二进制文件 | 明确跳过/拒绝，未做性能压测 |
+| Firefox / Safari | 未测试（仅 Chrome） |
+| 多用户 / 远程访问端口 | 不在范围；端口仅 127.0.0.1 绑定 |
+| 对话历史恢复 | 未实现，见 OPEN_ISSUES #22 |
+
+### 9.9 交付 ZIP 校验
+
+- 生成 `project-mentor-v1.2.zip`：**79 个文件，约 4.9 MB**（含截图与 Lighthouse 报告）。
+- `zipfile.testzip()` → `None`（压缩包完整性通过）；解压到独立临时目录后核对：
+  - 无 `.env` / `.env.*`（仅保留 `.env.example`）、无 `workspace/.env`；
+  - 无 `.venv`、`node_modules`、`dist`、`__pycache__`、`.pytest_cache`、`*.db`、`*.zip`、`*.tsbuildinfo`；
+  - 用本机 V1.2 后端虚拟环境在解压副本的 `backend/` 运行 `pytest tests -q` → **59 passed, 303 warnings in 7.78s**；
+- 密钥扫描：读取本机 `.env` 与 `workspace/.env` 中的 Key/Secret 值，在 ZIP 全部条目内容中检索 → **0 处命中**。
+
+---
+
+# TEST_REPORT — Project Mentor V1.1（历史记录）
 
 测试日期：2026-12-25
 测试结论：**V1.0 原有验收项保持通过；V1.1 升级模块完成自动化测试、真实 PostgreSQL 测试、Docker 全栈、真实 DeepSeek 与浏览器端到端验证。** 未执行/未覆盖项见文末。
